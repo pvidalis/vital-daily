@@ -1,0 +1,7 @@
+schema: spec-driven
+
+context: |
+  VitalDaily is a personal, single-user Android app built with Kotlin and Jetpack Compose Material 3.
+  Store journal data locally with Room. No account, email, backend, cloud sync, or Play Store publishing.
+  Use fictional data in repository files, tests, and previews. Never log intake details.
+  Write planning prose in Greek. Keep OpenSpec's structural headings and keywords in English.
