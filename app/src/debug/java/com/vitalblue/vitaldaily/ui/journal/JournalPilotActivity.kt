@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,9 +42,16 @@ class JournalPilotActivity : ComponentActivity() {
             applicationContext, JournalDatabase::class.java,
             noBackupFilesDir.resolve("vitaldaily-pilot.db").absolutePath,
         ).build().also { pilotDb = it }
+        val appearance = getSharedPreferences("pilot_appearance", MODE_PRIVATE)
         setContent {
-            VitalDailyTheme {
-                if (accessGate.canShowJournal) JournalPilot(db.journal())
+            var dark by remember {
+                mutableStateOf(appearance.getString("theme", null)?.toBooleanStrictOrNull())
+            }
+            VitalDailyTheme(darkTheme = dark ?: isSystemInDarkTheme(), dynamicColor = false) {
+                if (accessGate.canShowJournal) JournalPilot(db.journal(), dark) { selected ->
+                    appearance.edit().putString("theme", selected.toString()).apply()
+                    dark = selected
+                }
                 else LockedJournal(accessGate.message, accessGate::requestAuthentication)
             }
         }
@@ -96,7 +104,7 @@ private fun Long.displayTime(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(z
 private fun quantity(amount: String, unit: String) = listOf(amount, unit).filter(String::isNotBlank).joinToString(" ")
 
 @Composable
-private fun JournalPilot(dao: JournalDao) {
+private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
     val preparations by remember(dao) { dao.observePreparations() }.collectAsState(emptyList())
     val latest by remember(dao) { dao.observeLatest() }.collectAsState(emptyList())
     val history by remember(dao) { dao.observeHistory() }.collectAsState(emptyList())
@@ -105,6 +113,7 @@ private fun JournalPilot(dao: JournalDao) {
     val snackbar = remember { SnackbarHostState() }
     val tabs = listOf("Σήμερα", "Σκευάσματα", "Ιστορικό")
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showAppearance by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Preparation?>(null) }
     var recording by remember { mutableStateOf<Preparation?>(null) }
     var correcting by remember { mutableStateOf<HistoryEntry?>(null) }
@@ -155,7 +164,10 @@ private fun JournalPilot(dao: JournalDao) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Text(tabs[tab], style = MaterialTheme.typography.headlineLarge)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                    TextButton(onClick = { showAppearance = true }) { Text("Ρυθμίσεις") }
+                }
                 Text("Δοκιμή · μόνο πλασματικά δεδομένα", style = MaterialTheme.typography.bodySmall)
             }
             when (tab) {
@@ -220,6 +232,25 @@ private fun JournalPilot(dao: JournalDao) {
                 }
             }
         }
+    }
+
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text("Ρυθμίσεις · Εμφάνιση") },
+            text = {
+                Column {
+                    if (darkTheme == null) Text("Ακολουθεί το θέμα του κινητού.")
+                    listOf(false to "Φωτεινό", true to "Σκούρο").forEach { (dark, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = darkTheme == dark, onClick = { selectTheme(dark) })
+                            TextButton(onClick = { selectTheme(dark) }) { Text(label) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Κλείσιμο") } },
+        )
     }
 
     editing?.let { prep ->
