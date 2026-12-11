@@ -3,10 +3,13 @@ package com.vitalblue.vitaldaily.ui.journal
 import android.app.Dialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,8 +22,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
+import com.vitalblue.vitaldaily.R
 import com.vitalblue.vitaldaily.ui.theme.VitalDailyTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -36,7 +42,13 @@ class JournalPilotActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(FLAG_SECURE)
+        enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        } else {
+            window.addFlags(FLAG_SECURE)
+        }
         accessGate = JournalAccessGate(this).also { it.register() }
         val db = pilotDb ?: Room.databaseBuilder(
             applicationContext, JournalDatabase::class.java,
@@ -86,7 +98,7 @@ class JournalPilotActivity : ComponentActivity() {
 private fun LockedJournal(message: String?, unlock: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -114,6 +126,7 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
     val tabs = listOf("Σήμερα", "Σκευάσματα", "Ιστορικό")
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showAppearance by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Preparation?>(null) }
     var recording by remember { mutableStateOf<Preparation?>(null) }
     var correcting by remember { mutableStateOf<HistoryEntry?>(null) }
@@ -149,7 +162,12 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
                     tabs.forEachIndexed { index, label ->
                         if (tab == index) FilledTonalButton(onClick = {}) { Text(label) }
                         else TextButton(onClick = { tab = index }) { Text(label) }
@@ -159,13 +177,33 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(20.dp),
+            Modifier.fillMaxSize().consumeWindowInsets(padding),
+            contentPadding = PaddingValues(
+                start = padding.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
+                end = padding.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
+                top = padding.calculateTopPadding() + 20.dp,
+                bottom = padding.calculateBottomPadding() + 20.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                    if (tab == 0) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.vitaldaily_header_robot),
+                                contentDescription = null,
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Text("VitalDaily", style = MaterialTheme.typography.headlineSmall)
+                        }
+                    } else {
+                        Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                    }
                     TextButton(onClick = { showAppearance = true }) { Text("Ρυθμίσεις") }
                 }
                 Text("Δοκιμή · μόνο πλασματικά δεδομένα", style = MaterialTheme.typography.bodySmall)
@@ -237,9 +275,10 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
     if (showAppearance) {
         AlertDialog(
             onDismissRequest = { showAppearance = false },
-            title = { Text("Ρυθμίσεις · Εμφάνιση") },
+            title = { Text("Ρυθμίσεις") },
             text = {
                 Column {
+                    Text("Εμφάνιση", style = MaterialTheme.typography.titleMedium)
                     if (darkTheme == null) Text("Ακολουθεί το θέμα του κινητού.")
                     listOf(false to "Φωτεινό", true to "Σκούρο").forEach { (dark, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -247,10 +286,18 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
                             TextButton(onClick = { selectTheme(dark) }) { Text(label) }
                         }
                     }
+                    HorizontalDivider()
+                    TextButton(onClick = { showAppearance = false; showAbout = true }) {
+                        Text("Σχετικά με το VitalDaily")
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Κλείσιμο") } },
         )
+    }
+
+    if (showAbout) {
+        AboutVitalDaily(onClose = { showAbout = false })
     }
 
     editing?.let { prep ->
@@ -314,7 +361,7 @@ private fun PreparationDialog(
         onDismissRequest = { if (!pending) dismiss() },
         title = { Text(if (prep.id == 0L) "Νέο σκεύασμα" else "Επεξεργασία") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 JournalField("Όνομα", name) { name = it }
                 JournalField("Μορφή, π.χ. σκόνη", form) { form = it }
                 JournalField("Σύσταση ή περιεκτικότητα", composition) { composition = it }
@@ -359,7 +406,9 @@ private fun IntakeEditor(
     fun showPicker(dialog: Dialog) {
         picker.value?.dismiss()
         picker.value = dialog
-        dialog.window?.addFlags(FLAG_SECURE)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            dialog.window?.addFlags(FLAG_SECURE)
+        }
         dialog.show()
     }
 
@@ -387,7 +436,7 @@ private fun IntakeEditor(
         onDismissRequest = { if (!pending) dismiss() },
         title = { Text(if (initialTime == null) "Λήψη · $name" else "Διόρθωση · $name") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(time.displayTime(zone))
                 Row {
                     TextButton(enabled = !pending, onClick = {
@@ -422,5 +471,33 @@ private fun IntakeEditor(
             ) { Text(if (initialTime == null) "Καταγραφή" else "Αποθήκευση") }
         },
         dismissButton = { TextButton(onClick = dismiss, enabled = !pending) { Text("Ακύρωση") } },
+    )
+}
+
+@Composable
+private fun AboutVitalDaily(onClose: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Σχετικά με το VitalDaily") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Προσωπικό ημερολόγιο καταγραφών")
+                Text("Μέλος της οικογένειας VitalLabs.")
+                Image(
+                    painter = painterResource(R.drawable.vitallabs_about),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(3f),
+                )
+                Text("Άδεια λογισμικού: GPL v3 μόνο (GPL-3.0-only)")
+                TextButton(onClick = { uriHandler.openUri("https://github.com/pvidalis/vital-daily") }) {
+                    Text("Πηγαίος κώδικας στο GitHub")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Κλείσιμο") } },
     )
 }

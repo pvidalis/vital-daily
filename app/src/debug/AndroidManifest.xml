@@ -4,6 +4,7 @@
         <activity
             android:name=".ui.journal.JournalPilotActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:label="VitalDaily (δοκιμή)">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
