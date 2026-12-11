@@ -37,7 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class JournalPilotActivity : ComponentActivity() {
+class JournalActivity : ComponentActivity() {
     private lateinit var accessGate: JournalAccessGate
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,17 +50,17 @@ class JournalPilotActivity : ComponentActivity() {
             window.addFlags(FLAG_SECURE)
         }
         accessGate = JournalAccessGate(this).also { it.register() }
-        val db = pilotDb ?: Room.databaseBuilder(
+        val db = journalDb ?: Room.databaseBuilder(
             applicationContext, JournalDatabase::class.java,
-            noBackupFilesDir.resolve("vitaldaily-pilot.db").absolutePath,
-        ).build().also { pilotDb = it }
-        val appearance = getSharedPreferences("pilot_appearance", MODE_PRIVATE)
+            "vitaldaily.db",
+        ).build().also { journalDb = it }
+        val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             var dark by remember {
                 mutableStateOf(appearance.getString("theme", null)?.toBooleanStrictOrNull())
             }
             VitalDailyTheme(darkTheme = dark ?: isSystemInDarkTheme(), dynamicColor = false) {
-                if (accessGate.canShowJournal) JournalPilot(db.journal(), dark) { selected ->
+                if (accessGate.canShowJournal) JournalScreen(db.journal(), dark) { selected ->
                     appearance.edit().putString("theme", selected.toString()).apply()
                     dark = selected
                 }
@@ -90,7 +90,7 @@ class JournalPilotActivity : ComponentActivity() {
     }
 
     private companion object {
-        var pilotDb: JournalDatabase? = null
+        var journalDb: JournalDatabase? = null
     }
 }
 
@@ -116,7 +116,7 @@ private fun Long.displayTime(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(z
 private fun quantity(amount: String, unit: String) = listOf(amount, unit).filter(String::isNotBlank).joinToString(" ")
 
 @Composable
-private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
+private fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
     val preparations by remember(dao) { dao.observePreparations() }.collectAsState(emptyList())
     val latest by remember(dao) { dao.observeLatest() }.collectAsState(emptyList())
     val history by remember(dao) { dao.observeHistory() }.collectAsState(emptyList())
@@ -206,7 +206,6 @@ private fun JournalPilot(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boo
                     }
                     TextButton(onClick = { showAppearance = true }) { Text("Ρυθμίσεις") }
                 }
-                Text("Δοκιμή · μόνο πλασματικά δεδομένα", style = MaterialTheme.typography.bodySmall)
             }
             when (tab) {
                 0 -> {

@@ -31,7 +31,7 @@
 
 ### Requirement: Keep the journal on the device
 
-Η εφαρμογή SHALL αποθηκεύει τις καταγραφές μόνο στον ιδιωτικό εσωτερικό χώρο της εφαρμογής. SHALL NOT απαιτεί λογαριασμό, email ή δίκτυο και SHALL NOT εκθέτει το ημερολόγιο σε άλλες εφαρμογές, logs, αυτόματο backup στο cloud ή αυτόματη μεταφορά συσκευής.
+Η εφαρμογή SHALL αποθηκεύει τις καταγραφές μόνο στον ιδιωτικό εσωτερικό χώρο της εφαρμογής. SHALL NOT απαιτεί λογαριασμό, email ή δίκτυο και SHALL NOT εκθέτει το ημερολόγιο σε άλλες εφαρμογές, logs, αυτόματο backup στο cloud. SHALL επιτρέπει απευθείας μεταφορά της βάσης μεταξύ συμβατών συσκευών Android.
 
 #### Scenario: Use the journal with no network
 
@@ -40,5 +40,5 @@
 
 #### Scenario: The operating system creates a backup
 
-- **WHEN** το Android εκτελεί αυτόματο backup ή αυτόματη μεταφορά συσκευής
+- **WHEN** το Android εκτελεί αυτόματο backup στο cloud
 - **THEN** η βάση του ημερολογίου δεν περιλαμβάνεται στα δεδομένα που αντιγράφονται

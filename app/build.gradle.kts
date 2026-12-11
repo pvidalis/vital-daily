@@ -42,8 +42,8 @@ ksp {
 }
 
 dependencies {
-    debugImplementation(libs.androidx.room.runtime)
-    add("kspDebug", libs.androidx.room.compiler)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
