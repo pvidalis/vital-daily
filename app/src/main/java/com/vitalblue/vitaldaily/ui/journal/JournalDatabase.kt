@@ -1,5 +1,6 @@
 package com.vitalblue.vitaldaily.ui.journal
 
+import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -8,6 +9,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -94,4 +96,15 @@ interface JournalDao {
 @Database(entities = [Preparation::class, Intake::class], version = 1, exportSchema = true)
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journal(): JournalDao
+}
+
+internal fun openJournalDatabase(
+    context: Context,
+    name: String = "vitaldaily.db",
+): JournalDatabase {
+    val directory = checkNotNull(context.getDatabasePath(name).parentFile)
+    check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) {
+        "Could not create the journal database directory"
+    }
+    return Room.databaseBuilder(context, JournalDatabase::class.java, name).build()
 }

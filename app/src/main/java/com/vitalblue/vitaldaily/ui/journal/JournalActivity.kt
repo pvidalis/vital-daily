@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.room.Room
 import com.vitalblue.vitaldaily.R
 import com.vitalblue.vitaldaily.ui.theme.VitalDailyTheme
 import java.time.Instant
@@ -50,10 +49,7 @@ class JournalActivity : ComponentActivity() {
             window.addFlags(FLAG_SECURE)
         }
         accessGate = JournalAccessGate(this).also { it.register() }
-        val db = journalDb ?: Room.databaseBuilder(
-            applicationContext, JournalDatabase::class.java,
-            "vitaldaily.db",
-        ).build().also { journalDb = it }
+        val db = journalDb ?: openJournalDatabase(applicationContext).also { journalDb = it }
         val appearance = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             var dark by remember {
@@ -116,7 +112,7 @@ private fun Long.displayTime(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(z
 private fun quantity(amount: String, unit: String) = listOf(amount, unit).filter(String::isNotBlank).joinToString(" ")
 
 @Composable
-private fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
+internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
     val preparations by remember(dao) { dao.observePreparations() }.collectAsState(emptyList())
     val latest by remember(dao) { dao.observeLatest() }.collectAsState(emptyList())
     val history by remember(dao) { dao.observeHistory() }.collectAsState(emptyList())
