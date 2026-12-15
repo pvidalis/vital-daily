@@ -50,7 +50,7 @@ data class HistoryEntry(
     val unit: String,
 )
 
-data class LatestIntake(val preparationId: Long, val takenAt: Long)
+data class LatestIntake(val preparationId: Long, val takenAt: Long, val total: Int)
 
 @Dao
 interface JournalDao {
@@ -58,17 +58,28 @@ interface JournalDao {
     fun observePreparations(): Flow<List<Preparation>>
 
     @Query("""
-        SELECT preparationId, MAX(takenAt) AS takenAt
-        FROM intakes GROUP BY preparationId
+        SELECT preparationId, MAX(takenAt) AS takenAt, COUNT(*) AS total
+        FROM intakes JOIN preparations ON intakes.preparationId = preparations.id
+        WHERE archived = 0 GROUP BY preparationId
     """)
     fun observeLatest(): Flow<List<LatestIntake>>
 
     @Query("""
         SELECT intakes.id, preparations.name AS preparationName, intakes.takenAt, intakes.amount, intakes.unit
         FROM intakes JOIN preparations ON intakes.preparationId = preparations.id
+        WHERE preparations.archived = 0 AND takenAt >= :start AND takenAt < :end
         ORDER BY intakes.takenAt DESC, intakes.id DESC
     """)
-    fun observeHistory(): Flow<List<HistoryEntry>>
+    fun observeDay(start: Long, end: Long): Flow<List<HistoryEntry>>
+
+    @Query("""
+        SELECT intakes.id, preparations.name AS preparationName, intakes.takenAt, intakes.amount, intakes.unit
+        FROM intakes JOIN preparations ON intakes.preparationId = preparations.id
+        WHERE preparationId = :preparationId
+        ORDER BY intakes.takenAt DESC, intakes.id DESC
+        LIMIT :limit OFFSET :offset
+    """)
+    fun observeHistory(preparationId: Long, limit: Int, offset: Int = 0): Flow<List<HistoryEntry>>
 
     @Insert
     suspend fun insertPreparation(preparation: Preparation): Long

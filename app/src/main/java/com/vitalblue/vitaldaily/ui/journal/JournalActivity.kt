@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -14,6 +15,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -30,8 +32,7 @@ import com.vitalblue.vitaldaily.ui.theme.VitalDailyTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.text.Collator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -107,20 +108,26 @@ private fun LockedJournal(message: String?, unlock: () -> Unit) {
     }
 }
 
-private val timeFormat = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.forLanguageTag("el-GR"))
-private fun Long.displayTime(zone: ZoneId) = Instant.ofEpochMilli(this).atZone(zone).format(timeFormat)
 private fun quantity(amount: String, unit: String) = listOf(amount, unit).filter(String::isNotBlank).joinToString(" ")
 
 @Composable
 internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (Boolean) -> Unit) {
-    val preparations by remember(dao) { dao.observePreparations() }.collectAsState(emptyList())
+    val rows by remember(dao) { dao.observePreparations() }.collectAsState(emptyList())
+    val preparations = remember(rows) {
+        val collator = Collator.getInstance(greek).apply { strength = Collator.PRIMARY }
+        rows.sortedWith(compareBy<Preparation> { it.archived }.thenBy(collator) { it.name }.thenBy { it.id })
+    }
+    val active = remember(preparations) { preparations.filterNot(Preparation::archived) }
     val latest by remember(dao) { dao.observeLatest() }.collectAsState(emptyList())
-    val history by remember(dao) { dao.observeHistory() }.collectAsState(emptyList())
     val latestById = remember(latest) { latest.associateBy { it.preparationId } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val tabs = listOf("Σήμερα", "Σκευάσματα", "Ιστορικό")
+    val tabs = listOf("Σήμερα", "Σκευάσματα", "Λήψεις")
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val todayState = rememberLazyListState()
+    val preparationsState = rememberLazyListState()
+    val intakesState = rememberLazyListState()
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAppearance by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Preparation?>(null) }
@@ -157,7 +164,7 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            if (selectedId == null) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(
                     Modifier.fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -172,14 +179,35 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
             }
         },
     ) { padding ->
+        val contentPadding = PaddingValues(
+            start = padding.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
+            end = padding.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
+            top = padding.calculateTopPadding() + 20.dp,
+            bottom = padding.calculateBottomPadding() + 20.dp,
+        )
+        val listModifier = Modifier.fillMaxSize().consumeWindowInsets(padding)
+        val id = selectedId
+        if (id != null) {
+            IntakeDetails(
+                dao, id, preparations.find { it.id == id }?.name.orEmpty(), zone,
+                listModifier, contentPadding, onBack = { selectedId = null }, onEdit = { correcting = it },
+            )
+            return@Scaffold
+        }
+
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val todayEntries = if (tab == 0) {
+            remember(dao, start, end) { dao.observeDay(start, end) }.collectAsState(emptyList()).value
+        } else emptyList()
         LazyColumn(
-            Modifier.fillMaxSize().consumeWindowInsets(padding),
-            contentPadding = PaddingValues(
-                start = padding.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
-                end = padding.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current) + 20.dp,
-                top = padding.calculateTopPadding() + 20.dp,
-                bottom = padding.calculateBottomPadding() + 20.dp,
-            ),
+            modifier = listModifier,
+            state = when (tab) {
+                0 -> todayState
+                1 -> preparationsState
+                else -> intakesState
+            },
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -205,14 +233,14 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
             }
             when (tab) {
                 0 -> {
-                    val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
-                    val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    val todayEntries = history.filter { it.takenAt >= start && it.takenAt < end }
+                    item {
+                        Text(today.heading(), style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
                     item { Text("Σημερινές καταγραφές", style = MaterialTheme.typography.titleMedium) }
                     if (todayEntries.isEmpty()) item { Text("Δεν έχεις καταγράψει λήψεις σήμερα.") }
                     items(todayEntries) { HistoryCard(it, zone) }
                     item { Text("Τελευταίες λήψεις", style = MaterialTheme.typography.titleMedium) }
-                    val active = preparations.filterNot(Preparation::archived)
                     if (active.isEmpty()) item {
                         TextButton(onClick = { tab = 1 }) { Text("Πήγαινε στα σκευάσματα") }
                     }
@@ -225,7 +253,7 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(prep.name)
-                                    Text(latestById[prep.id]?.takenAt?.displayTime(zone) ?: "Δεν έχει καταγραφεί",
+                                    Text(latestById[prep.id]?.takenAt?.displayDate(zone) ?: "Δεν έχει καταγραφεί",
                                         style = MaterialTheme.typography.titleSmall)
                                 }
                                 FilledTonalButton(onClick = { recording = prep }, enabled = !pending) { Text("Το πήρα") }
@@ -245,7 +273,10 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
                                 Text(prep.name, style = MaterialTheme.typography.titleMedium)
                                 listOf(prep.form, prep.composition, quantity(prep.usualAmount, prep.usualUnit))
                                     .filter(String::isNotBlank).forEach { Text(it) }
-                                if (prep.archived) Text("Αρχειοθετημένο")
+                                if (prep.archived) {
+                                    Text("Αρχειοθετημένο", style = MaterialTheme.typography.labelLarge)
+                                    TextButton(onClick = { selectedId = prep.id }) { Text("Λήψεις") }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(onClick = { editing = prep }, enabled = !pending) { Text("Επεξεργασία") }
                                     TextButton(
@@ -258,9 +289,9 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
                     }
                 }
                 else -> {
-                    if (history.isEmpty()) item { Text("Δεν υπάρχουν καταγραφές.") }
-                    items(history, key = { it.id }) { entry ->
-                        HistoryCard(entry, zone, onEdit = { correcting = entry })
+                    if (active.isEmpty()) item { Text("Δεν υπάρχουν ενεργά σκευάσματα.") }
+                    items(active, key = { it.id }) { prep ->
+                        IntakeSummary(dao, prep, latestById[prep.id]?.total ?: 0, zone) { selectedId = prep.id }
                     }
                 }
             }
@@ -328,13 +359,80 @@ internal fun JournalScreen(dao: JournalDao, darkTheme: Boolean?, selectTheme: (B
     }
 }
 
+private const val PAGE_SIZE = 20
+
+@Composable
+private fun IntakeSummary(
+    dao: JournalDao,
+    preparation: Preparation,
+    total: Int,
+    zone: ZoneId,
+    open: () -> Unit,
+) {
+    val recent by remember(dao, preparation.id) {
+        dao.observeHistory(preparation.id, limit = 4)
+    }.collectAsState(null)
+    Card(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(preparation.name, style = MaterialTheme.typography.titleMedium)
+            if (recent?.isEmpty() == true) Text("Δεν υπάρχουν καταγραφές.")
+            recent?.forEach { entry ->
+                Text(entry.label(zone))
+            }
+            if (total > 0) {
+                Text("Όλες οι λήψεις ($total)", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntakeDetails(
+    dao: JournalDao,
+    preparationId: Long,
+    name: String,
+    zone: ZoneId,
+    modifier: Modifier,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    onEdit: (HistoryEntry) -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    var limit by rememberSaveable(preparationId) { mutableIntStateOf(PAGE_SIZE) }
+    // Keep the visible rows while Room fetches the next batch. One extra row signals more data.
+    val entries by remember(dao, preparationId, limit) {
+        dao.observeHistory(preparationId, limit + 1)
+    }.collectAsState(null)
+    Column(modifier.padding(padding)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Πίσω") }
+            Text(name, style = MaterialTheme.typography.titleLarge)
+        }
+        val rows = entries ?: return@Column
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (rows.isEmpty()) item { Text("Δεν υπάρχουν καταγραφές.") }
+            items(rows.take(limit), key = { it.id }) { entry ->
+                HistoryCard(entry, zone, onEdit = { onEdit(entry) })
+            }
+            if (rows.size > limit) item {
+                LaunchedEffect(rows.size) { limit += PAGE_SIZE }
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+private fun HistoryEntry.label(zone: ZoneId, withTime: Boolean = false) =
+    listOf(takenAt.displayDate(zone, withTime), quantity(amount, unit))
+        .filter(String::isNotBlank).joinToString(" · ")
+
 @Composable
 private fun HistoryCard(entry: HistoryEntry, zone: ZoneId, onEdit: (() -> Unit)? = null) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text(entry.preparationName, style = MaterialTheme.typography.titleSmall)
-            Text(listOf(entry.takenAt.displayTime(zone), quantity(entry.amount, entry.unit))
-                .filter(String::isNotBlank).joinToString(" · "))
+            if (onEdit == null) Text(entry.preparationName, style = MaterialTheme.typography.titleSmall)
+            Text(entry.label(zone, withTime = onEdit != null))
             if (onEdit != null) TextButton(onClick = onEdit) { Text("Διόρθωση") }
         }
     }
@@ -432,7 +530,7 @@ private fun IntakeEditor(
         title = { Text(if (initialTime == null) "Λήψη · $name" else "Διόρθωση · $name") },
         text = {
             Column(Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(time.displayTime(zone))
+                Text(time.displayDate(zone, withTime = true))
                 Row {
                     TextButton(enabled = !pending, onClick = {
                         showPicker(DatePickerDialog(context, { _, year, month, day ->
